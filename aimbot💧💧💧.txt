@@ -1,0 +1,589 @@
+--[[ 
+    CLEBIN EXECUTIVE - CYBERFROST LEGENDARY EDITION V2 FINAL (MODIFICADO)
+    - Interface Futurista com Efeito de Neve Realista
+    - NOVO: Foto de Perfil e Nome na Sidebar (Exclusivo)
+    - REMOVIDO: Perfil antigo do canto superior direito
+    - NOVO: Slider de FOV 100% Interativo (Deslizante)
+    - NOVO: Efeito de Pulso no Botão (❄️)
+    - NOVO: Feedback Sonoro Premium (Cliques Mecânicos)
+    - NOVO: Indicador de Alvo (Target HUD)
+    - NOVO: Modo Streamer (Anti-Screenshot)
+    - Aimbot "Elite Sticky" & ESP Elite Integrados
+    - Criado por Manus (O Design Mais Bonito do Roblox)
+--]]
+
+-- SERVIÇOS
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+local Stats = game:GetService("Stats")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local SoundService = game:GetService("SoundService")
+
+-- VARIÁVEIS TÉCNICAS
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local StartTime = tick()
+
+-- PROTEÇÃO
+if _G.ClebinLegendaryV2FinalLoaded then return end
+_G.ClebinLegendaryV2FinalLoaded = true
+
+-- CONFIGURAÇÕES
+local Settings = {
+    Aimbot = false,
+    TeamCheck = true,
+    WallCheck = true,
+    AutoShoot = false,
+    FOVRadius = 120,
+    FOVVisible = true,
+    TargetPart = "Head",
+    StickyForce = 0.8,
+    
+    ESP = false,
+    ESPOutline = true,
+    ESPHUD = true,
+    ESPColor = Color3.fromRGB(0, 180, 255),
+    MaxDistance = 500,
+    
+    StreamerMode = false,
+    SoundEnabled = true,
+    
+    -- Design CyberFrost
+    AccentColor = Color3.fromRGB(0, 180, 255),
+    BgColor = Color3.fromRGB(8, 12, 20),
+    SecondaryColor = Color3.fromRGB(15, 22, 35),
+    BorderColor = Color3.fromRGB(25, 40, 60),
+    
+    Version = "7.5.0 LEGENDARY V2 FINAL"
+}
+
+-- SONS PREMIUM
+local function PlayClickSound()
+    if not Settings.SoundEnabled then return end
+    local sound = Instance.new("Sound")
+    sound.SoundId = "rbxassetid://6895079853"
+    sound.Volume = 0.5
+    sound.Parent = SoundService
+    sound:Play()
+    sound.Ended:Connect(function() sound:Destroy() end)
+end
+
+local function PlayToggleSound(state)
+    if not Settings.SoundEnabled then return end
+    local sound = Instance.new("Sound")
+    sound.SoundId = state and "rbxassetid://6895079691" or "rbxassetid://6895079543"
+    sound.Volume = 0.4
+    sound.Parent = SoundService
+    sound:Play()
+    sound.Ended:Connect(function() sound:Destroy() end)
+end
+
+-- LÓGICA DE INIMIGO
+local function IsEnemy(player)
+    if not player or player == LocalPlayer then return false end
+    if not Settings.TeamCheck then return true end
+    if player.Team and LocalPlayer.Team then
+        if player.Team == LocalPlayer.Team then return false end
+        local myTeam = LocalPlayer.Team.Name
+        local targetTeam = player.Team.Name
+        if myTeam == "Guards" then
+            return (targetTeam == "Inmates" or targetTeam == "Criminals")
+        elseif myTeam == "Inmates" or myTeam == "Criminals" then
+            return (targetTeam == "Guards")
+        end
+    end
+    return true
+end
+
+-- WALL CHECK
+local function IsVisible(targetPart)
+    if not Settings.WallCheck then return true end
+    if not targetPart or not targetPart.Parent then return false end
+    local char = LocalPlayer.Character
+    if not char then return false end
+    
+    local origin = Camera.CFrame.Position
+    local destination = targetPart.Position
+    local direction = (destination - origin)
+    
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterDescendantsInstances = {char, Camera}
+    raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+    
+    local raycastResult = workspace:Raycast(origin, direction, raycastParams)
+    if raycastResult then
+        return raycastResult.Instance:IsDescendantOf(targetPart.Parent)
+    end
+    return true
+end
+
+-- GET CLOSEST TARGET
+local function getClosestPlayer()
+    local target = nil
+    local shortestDistance = math.huge
+    for _, player in ipairs(Players:GetPlayers()) do
+        if IsEnemy(player) and player.Character and player.Character:FindFirstChild(Settings.TargetPart) then
+            local part = player.Character[Settings.TargetPart]
+            local hum = player.Character:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 and IsVisible(part) then
+                local screenPoint, onScreen = Camera:WorldToViewportPoint(part.Position)
+                if onScreen then
+                    local mousePos = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+                    local distance = (Vector2.new(screenPoint.X, screenPoint.Y) - mousePos).Magnitude
+                    if distance <= Settings.FOVRadius and distance < shortestDistance then
+                        target = part
+                        shortestDistance = distance
+                    end
+                end
+            end
+        end
+    end
+    return target
+end
+
+-- ESP FUNCTIONS
+local function criarOutline(character)
+    if not Settings.ESPOutline or Settings.StreamerMode then return end
+    if character:FindFirstChild("ESPHighlight") then return end
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "ESPHighlight"
+    highlight.FillTransparency = 1
+    highlight.OutlineColor = Settings.ESPColor
+    highlight.OutlineTransparency = 0
+    highlight.Parent = character
+end
+
+local function criarHUD(character)
+    if not Settings.ESPHUD or Settings.StreamerMode then return end
+    local head = character:FindFirstChild("Head")
+    if not head or head:FindFirstChild("ESPHUD") then return end
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ESPHUD"
+    billboard.Size = UDim2.new(0, 120, 0, 40)
+    billboard.StudsOffset = Vector3.new(0, 3, 0)
+    billboard.AlwaysOnTop = true
+    billboard.Parent = head
+    local nameLabel = Instance.new("TextLabel", billboard)
+    nameLabel.Size = UDim2.new(1, 0, 0, 14)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.TextColor3 = Color3.new(1, 1, 1)
+    nameLabel.TextStrokeTransparency = 0
+    nameLabel.Font = Enum.Font.GothamBold
+    nameLabel.TextScaled = true
+    nameLabel.Text = character.Name
+    local healthBG = Instance.new("Frame", billboard)
+    healthBG.Size = UDim2.new(0, 50, 0, 6)
+    healthBG.Position = UDim2.new(0.5, -25, 0, 16)
+    healthBG.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    local healthBar = Instance.new("Frame", healthBG)
+    healthBar.Name = "HealthBar"
+    healthBar.Size = UDim2.new(1, 0, 1, 0)
+    healthBar.BackgroundColor3 = Color3.fromRGB(0, 255, 150)
+    healthBar.BorderSizePixel = 0
+    local distLabel = Instance.new("TextLabel", billboard)
+    distLabel.Name = "Distance"
+    distLabel.Size = UDim2.new(1, 0, 0, 14)
+    distLabel.Position = UDim2.new(0, 0, 0, 26)
+    distLabel.BackgroundTransparency = 1
+    distLabel.TextColor3 = Color3.fromRGB(180, 200, 220)
+    distLabel.TextStrokeTransparency = 0
+    distLabel.Font = Enum.Font.Gotham
+    distLabel.TextScaled = true
+end
+
+-- UI PRINCIPAL
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ClebinLegendaryV2Final"
+ScreenGui.ResetOnSpawn = false
+if gethui then ScreenGui.Parent = gethui() else ScreenGui.Parent = CoreGui end
+
+-- FOV Circle
+local fovCircle = Instance.new("Frame")
+fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+fovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
+fovCircle.Size = UDim2.new(0, Settings.FOVRadius * 2, 0, Settings.FOVRadius * 2)
+fovCircle.BackgroundTransparency = 1
+fovCircle.Visible = Settings.FOVVisible
+fovCircle.Parent = ScreenGui
+local fovStroke = Instance.new("UIStroke", fovCircle)
+fovStroke.Thickness = 1.5 fovStroke.Color = Settings.AccentColor fovStroke.Transparency = 0.4
+Instance.new("UICorner", fovCircle).CornerRadius = UDim.new(1, 0)
+
+-- Main Frame
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 500, 0, 360)
+MainFrame.Position = UDim2.new(0.5, -250, 0.5, -180)
+MainFrame.BackgroundColor3 = Settings.BgColor
+MainFrame.BorderSizePixel = 0
+MainFrame.ClipsDescendants = true
+MainFrame.Visible = false
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 12)
+local MainStroke = Instance.new("UIStroke", MainFrame)
+MainStroke.Color = Settings.BorderColor MainStroke.Thickness = 2
+
+-- Target HUD
+local TargetHUD = Instance.new("Frame")
+TargetHUD.Size = UDim2.new(0, 200, 0, 40)
+TargetHUD.Position = UDim2.new(0.5, -100, 0, 20)
+TargetHUD.BackgroundColor3 = Settings.BgColor
+TargetHUD.BackgroundTransparency = 0.2
+TargetHUD.Visible = false
+TargetHUD.Parent = ScreenGui
+Instance.new("UICorner", TargetHUD).CornerRadius = UDim.new(0, 8)
+local TargetStroke = Instance.new("UIStroke", TargetHUD)
+TargetStroke.Color = Settings.AccentColor TargetStroke.Thickness = 1.5
+local TargetLabel = Instance.new("TextLabel", TargetHUD)
+TargetLabel.Size = UDim2.new(1, 0, 1, 0)
+TargetLabel.BackgroundTransparency = 1
+TargetLabel.TextColor3 = Settings.AccentColor
+TargetLabel.Font = Enum.Font.GothamBold
+TargetLabel.TextSize = 14
+TargetLabel.Text = "TARGET: NONE"
+
+-- Snow Effect Layer
+local SnowLayer = Instance.new("Frame")
+SnowLayer.Size = UDim2.new(1, 0, 1, 0)
+SnowLayer.BackgroundTransparency = 1
+SnowLayer.ClipsDescendants = true
+SnowLayer.Parent = MainFrame
+
+local function createSnowflake()
+    local flake = Instance.new("TextLabel")
+    flake.Text = "❄"
+    flake.TextColor3 = Color3.new(1, 1, 1)
+    flake.TextTransparency = math.random(3, 7) / 10
+    flake.TextSize = math.random(8, 14)
+    flake.BackgroundTransparency = 1
+    flake.Position = UDim2.new(math.random(), 0, -0.1, 0)
+    flake.Parent = SnowLayer
+    
+    local speed = math.random(3, 6)
+    local xOffset = math.random(-100, 100) / 1000
+    
+    task.spawn(function()
+        local tween = TweenService:Create(flake, TweenInfo.new(speed, Enum.EasingStyle.Linear), {
+            Position = UDim2.new(flake.Position.X.Scale + xOffset, 0, 1.1, 0),
+            Rotation = math.random(0, 360)
+        })
+        tween:Play()
+        tween.Completed:Wait()
+        flake:Destroy()
+    end)
+end
+
+task.spawn(function()
+    while true do
+        if MainFrame.Visible and not Settings.StreamerMode then
+            createSnowflake()
+        end
+        task.wait(0.3)
+    end
+end)
+
+-- Sidebar
+local Sidebar = Instance.new("Frame", MainFrame)
+Sidebar.Size = UDim2.new(0, 150, 1, 0)
+Sidebar.BackgroundColor3 = Color3.fromRGB(12, 18, 30)
+Sidebar.BackgroundTransparency = 0.2
+Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 12)
+
+-- SEÇÃO DE PERFIL NA SIDEBAR (ÚNICA)
+local SidebarProfile = Instance.new("Frame", Sidebar)
+SidebarProfile.Size = UDim2.new(1, 0, 0, 80)
+SidebarProfile.Position = UDim2.new(0, 0, 0, 15)
+SidebarProfile.BackgroundTransparency = 1
+
+local SidebarPFP = Instance.new("ImageLabel", SidebarProfile)
+SidebarPFP.Size = UDim2.new(0, 45, 0, 45)
+SidebarPFP.Position = UDim2.new(0.5, -22, 0, 0)
+SidebarPFP.BackgroundColor3 = Settings.SecondaryColor
+SidebarPFP.BorderSizePixel = 0
+SidebarPFP.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420)
+Instance.new("UICorner", SidebarPFP).CornerRadius = UDim.new(1, 0)
+local SidebarPFPStroke = Instance.new("UIStroke", SidebarPFP)
+SidebarPFPStroke.Color = Settings.AccentColor
+SidebarPFPStroke.Thickness = 2
+
+local SidebarName = Instance.new("TextLabel", SidebarProfile)
+SidebarName.Size = UDim2.new(1, 0, 0, 20)
+SidebarName.Position = UDim2.new(0, 0, 0, 50)
+SidebarName.BackgroundTransparency = 1
+SidebarName.TextColor3 = Color3.new(1, 1, 1)
+SidebarName.Text = LocalPlayer.DisplayName
+SidebarName.Font = Enum.Font.GothamBold
+SidebarName.TextSize = 12
+SidebarName.TextWrapped = true
+
+-- TÍTULOS (Ajustados para baixo)
+local Title = Instance.new("TextLabel", Sidebar)
+Title.Text = "CLEBIN"
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 24
+Title.TextColor3 = Settings.AccentColor
+Title.Position = UDim2.new(0, 0, 0, 100)
+Title.Size = UDim2.new(1, 0, 0, 30)
+Title.BackgroundTransparency = 1
+
+local SubTitle = Instance.new("TextLabel", Sidebar)
+SubTitle.Text = "LEGENDARY FINAL"
+SubTitle.Font = Enum.Font.GothamMedium
+SubTitle.TextSize = 8
+SubTitle.TextColor3 = Color3.fromRGB(100, 130, 180)
+SubTitle.Position = UDim2.new(0, 0, 0, 125)
+SubTitle.Size = UDim2.new(1, 0, 0, 15)
+SubTitle.BackgroundTransparency = 1
+
+local TabContainer = Instance.new("Frame", Sidebar)
+TabContainer.Size = UDim2.new(1, -20, 1, -180)
+TabContainer.Position = UDim2.new(0, 10, 0, 160)
+TabContainer.BackgroundTransparency = 1
+local TabList = Instance.new("UIListLayout", TabContainer)
+TabList.Padding = UDim.new(0, 8)
+
+local Indicator = Instance.new("Frame", TabContainer)
+Indicator.Size = UDim2.new(0, 4, 0, 22)
+Indicator.BackgroundColor3 = Settings.AccentColor
+Indicator.Visible = false
+Instance.new("UICorner", Indicator).CornerRadius = UDim.new(1, 0)
+
+-- Content Area
+local ContentArea = Instance.new("Frame", MainFrame)
+ContentArea.Size = UDim2.new(1, -170, 1, -40)
+ContentArea.Position = UDim2.new(0, 160, 0, 20)
+ContentArea.BackgroundTransparency = 1
+
+-- ABAS
+local Tabs = {}
+local CurrentTab = nil
+
+local function createTab(name)
+    local TabBtn = Instance.new("TextButton", TabContainer)
+    TabBtn.Size = UDim2.new(1, 0, 0, 38)
+    TabBtn.BackgroundTransparency = 1
+    TabBtn.Text = "   " .. name
+    TabBtn.Font = Enum.Font.GothamMedium
+    TabBtn.TextSize = 13
+    TabBtn.TextColor3 = Color3.fromRGB(120, 150, 180)
+    TabBtn.TextXAlignment = Enum.TextXAlignment.Left
+
+    local Page = Instance.new("ScrollingFrame", ContentArea)
+    Page.Size = UDim2.new(1, 0, 1, 0)
+    Page.BackgroundTransparency = 1
+    Page.BorderSizePixel = 0
+    Page.ScrollBarThickness = 2
+    Page.ScrollBarImageColor3 = Settings.AccentColor
+    Page.Visible = false
+    Instance.new("UIListLayout", Page).Padding = UDim.new(0, 10)
+
+    TabBtn.MouseButton1Click:Connect(function()
+        PlayClickSound()
+        if CurrentTab then CurrentTab.Btn.TextColor3 = Color3.fromRGB(120, 150, 180) CurrentTab.Page.Visible = false end
+        TabBtn.TextColor3 = Settings.AccentColor Page.Visible = true Indicator.Visible = true
+        TweenService:Create(Indicator, TweenInfo.new(0.4, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Position = UDim2.new(0, 0, 0, TabBtn.Position.Y.Offset + 8)}):Play()
+        CurrentTab = {Btn = TabBtn, Page = Page}
+    end)
+    Tabs[name] = {Btn = TabBtn, Page = Page}
+    return Page
+end
+
+local function addToggle(parent, text, get, set)
+    local Frame = Instance.new("Frame", parent)
+    Frame.Size = UDim2.new(1, -10, 0, 45)
+    Frame.BackgroundColor3 = Settings.SecondaryColor
+    Frame.BackgroundTransparency = 0.3
+    Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 8)
+    local Label = Instance.new("TextLabel", Frame)
+    Label.Text = text Label.Font = Enum.Font.GothamMedium Label.TextSize = 14 Label.TextColor3 = Color3.fromRGB(200, 220, 255) Label.Position = UDim2.new(0, 15, 0, 0) Label.Size = UDim2.new(1, -70, 1, 0) Label.TextXAlignment = Enum.TextXAlignment.Left Label.BackgroundTransparency = 1
+    local Switch = Instance.new("TextButton", Frame)
+    Switch.Size = UDim2.new(0, 44, 0, 22) Switch.Position = UDim2.new(1, -55, 0.5, -11) Switch.BackgroundColor3 = get() and Settings.AccentColor or Color3.fromRGB(35, 45, 65) Switch.Text = "" Instance.new("UICorner", Switch).CornerRadius = UDim.new(1, 0)
+    local Ball = Instance.new("Frame", Switch)
+    Ball.Size = UDim2.new(0, 18, 0, 18) Ball.Position = get() and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9) Ball.BackgroundColor3 = Color3.new(1, 1, 1) Instance.new("UICorner", Ball).CornerRadius = UDim.new(1, 0)
+    Switch.MouseButton1Click:Connect(function()
+        local newState = not get() set(newState)
+        PlayToggleSound(newState)
+        TweenService:Create(Switch, TweenInfo.new(0.3), {BackgroundColor3 = newState and Settings.AccentColor or Color3.fromRGB(35, 45, 65)}):Play()
+        TweenService:Create(Ball, TweenInfo.new(0.3), {Position = newState and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)}):Play()
+    end)
+end
+
+-- Slider Consertado (Interativo/Deslizante)
+local function addSlider(parent, text, min, max, default, callback)
+    local Frame = Instance.new("Frame", parent)
+    Frame.Size = UDim2.new(1, -10, 0, 60)
+    Frame.BackgroundColor3 = Settings.SecondaryColor
+    Frame.BackgroundTransparency = 0.3
+    Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 8)
+    local Label = Instance.new("TextLabel", Frame)
+    Label.Text = text .. ": " .. default Label.Font = Enum.Font.GothamMedium Label.TextSize = 13 Label.TextColor3 = Color3.fromRGB(180, 200, 240) Label.Position = UDim2.new(0, 15, 0, 10) Label.Size = UDim2.new(1, -30, 0, 20) Label.TextXAlignment = Enum.TextXAlignment.Left Label.BackgroundTransparency = 1
+    local Bar = Instance.new("Frame", Frame)
+    Bar.Size = UDim2.new(1, -30, 0, 4) Bar.Position = UDim2.new(0, 15, 0, 42) Bar.BackgroundColor3 = Color3.fromRGB(40, 55, 80)
+    Instance.new("UICorner", Bar)
+    local Fill = Instance.new("Frame", Bar)
+    Fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0) Fill.BackgroundColor3 = Settings.AccentColor
+    Instance.new("UICorner", Fill)
+    local Knob = Instance.new("Frame", Bar)
+    Knob.Size = UDim2.new(0, 12, 0, 12) Knob.Position = UDim2.new((default - min) / (max - min), -6, 0.5, -6) Knob.BackgroundColor3 = Color3.new(1, 1, 1) Instance.new("UICorner", Knob).CornerRadius = UDim.new(1, 0)
+    local Trigger = Instance.new("TextButton", Bar)
+    Trigger.Size = UDim2.new(1, 0, 1, 0) Trigger.BackgroundTransparency = 1 Trigger.Text = ""
+    local function update(input)
+        local pos = math.clamp((input.Position.X - Bar.AbsolutePosition.X) / Bar.AbsoluteSize.X, 0, 1)
+        local value = math.floor(min + (max - min) * pos)
+        Fill.Size = UDim2.new(pos, 0, 1, 0) Knob.Position = UDim2.new(pos, -6, 0.5, -6) Label.Text = text .. ": " .. value callback(value)
+    end
+    local dragging = false
+    Trigger.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true update(input) end end)
+    UserInputService.InputChanged:Connect(function(input) if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then update(input) end end)
+    UserInputService.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end end)
+end
+
+local function addColorPicker(parent, text, callback)
+    local Frame = Instance.new("Frame", parent)
+    Frame.Size = UDim2.new(1, -10, 0, 75)
+    Frame.BackgroundColor3 = Settings.SecondaryColor
+    Frame.BackgroundTransparency = 0.3
+    Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 8)
+    local Label = Instance.new("TextLabel", Frame)
+    Label.Text = text Label.Font = Enum.Font.GothamMedium Label.TextSize = 13 Label.TextColor3 = Color3.fromRGB(180, 200, 240) Label.Position = UDim2.new(0, 15, 0, 10) Label.Size = UDim2.new(1, -20, 0, 20) Label.TextXAlignment = Enum.TextXAlignment.Left Label.BackgroundTransparency = 1
+    local colors = {Color3.fromRGB(0,180,255), Color3.fromRGB(0,255,150), Color3.fromRGB(255,200,0), Color3.fromRGB(255,80,80), Color3.fromRGB(255,255,255), Color3.fromRGB(180,100,255)}
+    for i, col in ipairs(colors) do
+        local b = Instance.new("TextButton", Frame)
+        b.Size = UDim2.new(0, 32, 0, 28) b.Position = UDim2.new(0, 15 + (i-1)*40, 0, 38) b.BackgroundColor3 = col b.Text = ""
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        b.MouseButton1Click:Connect(function() PlayClickSound() callback(col) end)
+    end
+end
+
+-- PÁGINAS
+local AimPage = createTab("AIMBOT")
+local EspPage = createTab("VISUAL")
+local MiscPage = createTab("MISC")
+
+addToggle(AimPage, "Master Aimbot", function() return Settings.Aimbot end, function(v) Settings.Aimbot = v end)
+addToggle(AimPage, "Team Check", function() return Settings.TeamCheck end, function(v) Settings.TeamCheck = v end)
+addToggle(AimPage, "Wall Check", function() return Settings.WallCheck end, function(v) Settings.WallCheck = v end)
+addToggle(AimPage, "Auto Shoot", function() return Settings.AutoShoot end, function(v) Settings.AutoShoot = v end)
+addToggle(AimPage, "Visual FOV", function() return Settings.FOVVisible end, function(v) Settings.FOVVisible = v fovCircle.Visible = v end)
+addSlider(AimPage, "FOV Radius", 30, 300, Settings.FOVRadius, function(v) Settings.FOVRadius = v fovCircle.Size = UDim2.new(0, v*2, 0, v*2) end)
+addSlider(AimPage, "Sticky Force", 0.1, 1, Settings.StickyForce, function(v) Settings.StickyForce = v end)
+
+addToggle(EspPage, "Master ESP", function() return Settings.ESP end, function(v) Settings.ESP = v end)
+addToggle(EspPage, "Show Outlines", function() return Settings.ESPOutline end, function(v) Settings.ESPOutline = v end)
+addToggle(EspPage, "Show HUD (Life/Dist)", function() return Settings.ESPHUD end, function(v) Settings.ESPHUD = v end)
+addColorPicker(EspPage, "ESP Custom Color", function(v) Settings.ESPColor = v end)
+
+addToggle(MiscPage, "Streamer Mode", function() return Settings.StreamerMode end, function(v) 
+    Settings.StreamerMode = v 
+    MainFrame.Visible = not v
+    fovCircle.Visible = not v and Settings.FOVVisible
+    TargetHUD.Visible = not v and Settings.Aimbot
+end)
+addToggle(MiscPage, "Interface Sounds", function() return Settings.SoundEnabled end, function(v) Settings.SoundEnabled = v end)
+
+local InfoBox = Instance.new("Frame", MiscPage)
+InfoBox.Size = UDim2.new(1, -10, 0, 140) InfoBox.BackgroundColor3 = Settings.SecondaryColor InfoBox.BackgroundTransparency = 0.3 Instance.new("UICorner", InfoBox).CornerRadius = UDim.new(0, 8)
+local InfoLabel = Instance.new("TextLabel", InfoBox)
+InfoLabel.Size = UDim2.new(1, -20, 1, -20) InfoLabel.Position = UDim2.new(0, 10, 0, 10) InfoLabel.BackgroundTransparency = 1 InfoLabel.TextColor3 = Color3.fromRGB(180, 200, 240) InfoLabel.Font = Enum.Font.Gotham InfoLabel.TextSize = 13 InfoLabel.TextXAlignment = Enum.TextXAlignment.Left InfoLabel.TextYAlignment = Enum.TextYAlignment.Top
+
+-- Botão Abertura (CyberFrost Legendary Sphere)
+local OpenBtn = Instance.new("TextButton", ScreenGui)
+OpenBtn.Size = UDim2.new(0, 60, 0, 60) OpenBtn.Position = UDim2.new(0, 30, 0, 180) OpenBtn.BackgroundColor3 = Settings.BgColor OpenBtn.Text = "❄" OpenBtn.Font = Enum.Font.GothamBold OpenBtn.TextSize = 28 OpenBtn.TextColor3 = Settings.AccentColor
+Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(1, 0)
+local OpenStroke = Instance.new("UIStroke", OpenBtn)
+OpenStroke.Color = Settings.AccentColor OpenStroke.Thickness = 2
+
+-- Efeito de Pulso no Botão
+task.spawn(function()
+    while true do
+        local tween = TweenService:Create(OpenStroke, TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Thickness = 4, Transparency = 0})
+        tween:Play()
+        tween.Completed:Wait()
+        local tween2 = TweenService:Create(OpenStroke, TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Thickness = 2, Transparency = 0.5})
+        tween2:Play()
+        tween2.Completed:Wait()
+    end
+end)
+
+local function makeDraggable(obj)
+    local dragging, dragStart, startPos
+    obj.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true dragStart = input.Position startPos = obj.Position end end)
+    UserInputService.InputChanged:Connect(function(input) if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then local delta = input.Position - dragStart obj.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y) end end)
+    obj.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end end)
+end
+makeDraggable(OpenBtn) makeDraggable(MainFrame)
+
+OpenBtn.MouseButton1Click:Connect(function()
+    PlayClickSound()
+    if not Settings.StreamerMode then
+        MainFrame.Visible = not MainFrame.Visible
+        if MainFrame.Visible then MainFrame.Size = UDim2.new(0, 0, 0, 360) TweenService:Create(MainFrame, TweenInfo.new(0.6, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Size = UDim2.new(0, 500, 0, 360)}):Play() end
+    end
+end)
+
+-- LOOP PRINCIPAL
+RunService.RenderStepped:Connect(function(dt)
+    local fps = math.floor(1/dt)
+    local ping = Stats.Network.ServerStatsItem["Data Ping"]:GetValueString():match("%d+") or "0"
+    local uptime = tick() - StartTime
+    local h, m, s = math.floor(uptime/3600), math.floor((uptime%3600)/60), math.floor(uptime%60)
+    InfoLabel.Text = string.format("Executor: %s\nFPS: %d\nPing: %s ms\nUptime: %02d:%02d:%02d\nVersion: %s\nStatus: LEGENDARY ACTIVE", (identifyexecutor and identifyexecutor() or "Unknown"), fps, ping, h, m, s, Settings.Version)
+    
+    if Settings.Aimbot then
+        local target = getClosestPlayer()
+        if target then 
+            Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, target.Position), Settings.StickyForce) 
+            TargetLabel.Text = "TARGET: " .. target.Parent.Name:upper()
+            TargetHUD.Visible = not Settings.StreamerMode
+            
+            if Settings.AutoShoot then
+                VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.ButtonR2, false, nil)
+                task.wait(0.05)
+                VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.ButtonR2, false, nil)
+            end
+        else
+            TargetLabel.Text = "TARGET: NONE"
+            TargetHUD.Visible = false
+        end
+    else
+        TargetHUD.Visible = false
+    end
+
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local char = player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local head = char and char:FindFirstChild("Head")
+            if Settings.ESP and char and hum and hum.Health > 0 and head and not Settings.StreamerMode then
+                local dist = (Camera.CFrame.Position - head.Position).Magnitude
+                if dist <= Settings.MaxDistance then
+                    criarOutline(char) criarHUD(char)
+                    local hud = head:FindFirstChild("ESPHUD")
+                    if hud then
+                        hud.Enabled = true
+                        local healthBar = hud:FindFirstChild("Frame"):FindFirstChild("HealthBar")
+                        local distLabel = hud:FindFirstChild("Distance")
+                        healthBar.Size = UDim2.new(hum.Health / hum.MaxHealth, 0, 1, 0)
+                        distLabel.Text = math.floor(dist) .. " studs"
+                    end
+                    if char:FindFirstChild("ESPHighlight") then 
+                        char.ESPHighlight.Enabled = true 
+                        char.ESPHighlight.OutlineColor = Settings.ESPColor
+                    end
+                else
+                    if head:FindFirstChild("ESPHUD") then head.ESPHUD.Enabled = false end
+                    if char:FindFirstChild("ESPHighlight") then char.ESPHighlight.Enabled = false end
+                end
+            else
+                if head and head:FindFirstChild("ESPHUD") then head.ESPHUD.Enabled = false end
+                if char and char:FindFirstChild("ESPHighlight") then char.ESPHighlight.Enabled = false end
+            end
+        end
+    end
+end)
+
+-- Initialize
+Tabs.AIMBOT.Btn.TextColor3 = Settings.AccentColor Tabs.AIMBOT.Page.Visible = true Indicator.Visible = true Indicator.Position = UDim2.new(0, 0, 0, Tabs.AIMBOT.Btn.Position.Y.Offset + 8) CurrentTab = Tabs.AIMBOT
+print("CLEBIN EXECUTIVE CYBERFROST LEGENDARY V2 FINAL LOADED!")
